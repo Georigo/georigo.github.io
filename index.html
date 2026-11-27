@@ -60,9 +60,14 @@
                 <span class="field-label">Adres usługi (URL)</span>
                 <input type="text" id="wms-url" placeholder="https://przyklad.pl/wms">
               </label>
+              <button type="button" id="wms-load-layers" class="btn-secondary">Pobierz listę warstw</button>
+              <label class="field" id="wms-layer-select-field" hidden>
+                <span class="field-label">Wybierz warstwy z usługi (Ctrl/Cmd lub Shift, aby zaznaczyć kilka)</span>
+                <select id="wms-layer-select" aria-label="Warstwy WMS z GetCapabilities" multiple size="6"></select>
+              </label>
               <label class="field">
-                <span class="field-label">Nazwa warstwy (LAYERS)</span>
-                <input type="text" id="wms-layers" placeholder="np. granice_gmin">
+                <span class="field-label">Nazwy warstw (LAYERS, rozdzielone przecinkami)</span>
+                <input type="text" id="wms-layers" placeholder="np. granice_gmin, drogi">
               </label>
               <label class="field">
                 <span class="field-label">Nazwa wyświetlana</span>

@@ -422,12 +422,17 @@ body {
   gap: 4px;
 }
 
+.wms-form .field[hidden] {
+  display: none;
+}
+
 .field-label {
   font-size: 12px;
   color: var(--color-text-muted);
 }
 
-.wms-form input {
+.wms-form input,
+.wms-form select {
   padding: 7px 9px;
   border: 1px solid var(--color-border);
   border-radius: 6px;
@@ -438,7 +443,17 @@ body {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.wms-form input:focus {
+.wms-form select[multiple] {
+  min-height: 132px;
+  padding: 4px;
+}
+
+.wms-form select[multiple] option {
+  padding: 5px 7px;
+}
+
+.wms-form input:focus,
+.wms-form select:focus {
   outline: none;
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px var(--color-primary-light);
@@ -474,6 +489,10 @@ body {
 
 .btn-secondary:hover {
   background: var(--color-bg);
+}
+
+.wms-form .btn-secondary {
+  margin-top: 2px;
 }
 
 .import-style-dialog {

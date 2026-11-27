@@ -282,17 +282,129 @@ window.App.Layers = (function () {
     syncMapOrder();
   }
 
+  function parseWmsCapabilities(xml) {
+    const parserError = xml.querySelector('parsererror');
+    if (parserError) throw new Error('Odpowiedź usługi nie jest poprawnym dokumentem XML.');
+
+    const exception = Array.from(xml.getElementsByTagName('*')).find(function (element) {
+      return element.localName === 'ServiceException' || element.localName === 'ExceptionText';
+    });
+    if (exception) throw new Error(exception.textContent.trim() || 'Usługa WMS zwróciła błąd.');
+
+    const layers = Array.from(xml.getElementsByTagName('*'))
+      .filter(function (element) { return element.localName === 'Layer'; })
+      .map(function (layer) {
+        const name = Array.from(layer.children).find(function (child) { return child.localName === 'Name'; });
+        if (!name || !name.textContent.trim()) return null;
+        const title = Array.from(layer.children).find(function (child) { return child.localName === 'Title'; });
+        return { name: name.textContent.trim(), title: title ? title.textContent.trim() : '' };
+      }).filter(Boolean);
+
+    if (!layers.length) throw new Error('Usługa nie udostępnia nazwanych warstw.');
+    return layers;
+  }
+
   function initWmsForm() {
     const wmsForm = document.getElementById('wms-form');
     const wmsError = document.getElementById('wms-error');
+    const wmsUrl = document.getElementById('wms-url');
+    const wmsLayers = document.getElementById('wms-layers');
+    const wmsName = document.getElementById('wms-name');
+    const wmsLayerSelect = document.getElementById('wms-layer-select');
+    const wmsLayerSelectField = document.getElementById('wms-layer-select-field');
+    const loadLayersButton = document.getElementById('wms-load-layers');
+    let generatedWmsName = '';
+
+    function clearWmsLayerOptions() {
+      wmsLayerSelect.replaceChildren();
+      wmsLayerSelectField.hidden = true;
+    }
+
+    function getSelectedWmsLayers() {
+      return Array.from(wmsLayerSelect.selectedOptions).map(function (option) {
+        return { name: option.value, title: option.dataset.title || option.value };
+      });
+    }
+
+    function updateSelectedWmsLayers() {
+      const selected = getSelectedWmsLayers();
+      wmsLayers.value = selected.map(function (layer) { return layer.name; }).join(',');
+      if (!wmsName.value.trim() || wmsName.value.trim() === generatedWmsName) {
+        generatedWmsName = selected.map(function (layer) { return layer.title; }).join(', ');
+        wmsName.value = generatedWmsName;
+      }
+    }
+
+    wmsUrl.addEventListener('input', function () {
+      clearWmsLayerOptions();
+      wmsLayers.value = '';
+      if (wmsName.value.trim() === generatedWmsName) wmsName.value = '';
+      generatedWmsName = '';
+    });
+
+    wmsLayers.addEventListener('input', function () {
+      if (!wmsLayerSelect.selectedOptions.length) return;
+      Array.from(wmsLayerSelect.selectedOptions).forEach(function (option) { option.selected = false; });
+      if (wmsName.value.trim() === generatedWmsName) wmsName.value = '';
+      generatedWmsName = '';
+    });
+
+    loadLayersButton.addEventListener('click', async function () {
+      wmsError.textContent = '';
+      let capabilitiesUrl;
+      try {
+        capabilitiesUrl = new URL(wmsUrl.value.trim());
+      } catch (err) {
+        wmsError.textContent = 'Podaj prawidłowy adres usługi WMS.';
+        return;
+      }
+
+      capabilitiesUrl.searchParams.set('SERVICE', 'WMS');
+      capabilitiesUrl.searchParams.set('REQUEST', 'GetCapabilities');
+      const requestedUrl = wmsUrl.value.trim();
+      loadLayersButton.disabled = true;
+      loadLayersButton.textContent = 'Pobieranie...';
+      try {
+        const response = await fetch(capabilitiesUrl.toString());
+        if (!response.ok) throw new Error('Błąd HTTP ' + response.status + '.');
+        const xml = new DOMParser().parseFromString(await response.text(), 'text/xml');
+        const layers = parseWmsCapabilities(xml);
+        if (wmsUrl.value.trim() !== requestedUrl) return;
+        wmsLayerSelect.replaceChildren();
+        layers.forEach(function (layer) {
+          const label = layer.title && layer.title !== layer.name
+            ? layer.title + ' (' + layer.name + ')'
+            : layer.name;
+          const option = new Option(label, layer.name);
+          option.dataset.title = layer.title || layer.name;
+          wmsLayerSelect.add(option);
+        });
+        wmsLayerSelectField.hidden = false;
+        wmsError.textContent = 'Pobrano warstwy: ' + layers.length + '.';
+      } catch (err) {
+        if (wmsUrl.value.trim() !== requestedUrl) return;
+        clearWmsLayerOptions();
+        wmsError.textContent = 'Nie udało się pobrać listy warstw. ' + err.message +
+          ' Sprawdź adres, dostępność CORS i uprawnienia usługi.';
+      } finally {
+        loadLayersButton.disabled = false;
+        loadLayersButton.textContent = 'Pobierz listę warstw';
+      }
+    });
+
+    wmsLayerSelect.addEventListener('change', updateSelectedWmsLayers);
 
     wmsForm.addEventListener('submit', function (e) {
       e.preventDefault();
       wmsError.textContent = '';
 
-      const url = document.getElementById('wms-url').value.trim();
-      const layersParam = document.getElementById('wms-layers').value.trim();
-      const displayName = document.getElementById('wms-name').value.trim() || layersParam;
+      const url = wmsUrl.value.trim();
+      const selectedLayers = getSelectedWmsLayers();
+      const layerNames = selectedLayers.length
+        ? selectedLayers.map(function (layer) { return layer.name; })
+        : wmsLayers.value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
+      const layersParam = layerNames.join(',');
+      const displayName = wmsName.value.trim() || layerNames.join(', ');
 
       if (!url || !layersParam) {
         wmsError.textContent = 'Podaj adres usługi WMS oraz nazwę warstwy.';
@@ -305,30 +417,34 @@ window.App.Layers = (function () {
         return;
       }
 
-      const layer = new ol.layer.Tile({
-        source: new ol.source.TileWMS({
-          url: url,
-          params: {
-            LAYERS: layersParam,
-            TILED: true,
-            FORMAT: 'image/png',
-            TRANSPARENT: true
-          }
-        }),
-        visible: true
-      });
+      for (let index = layerNames.length - 1; index >= 0; index--) {
+        const layerName = layerNames[index];
+        const layer = new ol.layer.Tile({
+          source: new ol.source.TileWMS({
+            url: url,
+            params: {
+              LAYERS: layerName,
+              TILED: true,
+              FORMAT: 'image/png',
+              TRANSPARENT: true
+            }
+          }),
+          visible: true
+        });
 
-      // Nowa warstwa WMS trafia na górę listy (nad warstwy tła)
-      entries.unshift({
-        id: 'wms-' + nextWmsId++,
-        name: displayName,
-        layer: layer,
-        isWms: true
-      });
+        entries.unshift({
+          id: 'wms-' + nextWmsId++,
+          name: layerNames.length > 1 ? (selectedLayers[index] ? selectedLayers[index].title : layerName) : displayName,
+          layer: layer,
+          isWms: true
+        });
+      }
 
       render();
       syncMapOrder();
       wmsForm.reset();
+      clearWmsLayerOptions();
+      generatedWmsName = '';
     });
   }
 
