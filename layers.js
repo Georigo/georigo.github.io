@@ -33,6 +33,7 @@ window.App.Layers = (function () {
   let importedLayers = [];
   let nextImportId = 1;
   let nextWmsId = 1;
+  const WMS_STORAGE_KEY = 'ol-app-wms-layers';
   const extraLayers = []; // warstwy "pośrednie" (np. pomiar), zawsze nad entries
   let topLayer = null;    // warstwa zawsze na samej górze (np. linie)
 
@@ -41,6 +42,79 @@ window.App.Layers = (function () {
   let importLayerEmpty = null;
   let dragId = null;
   let importDragId = null;
+
+  function createWmsLayer(url, layersParam, visible) {
+    return new ol.layer.Image({
+      source: new ol.source.ImageWMS({
+        url: url,
+        projection: 'EPSG:3857',
+        params: {
+          LAYERS: layersParam,
+          VERSION: '1.3.0',
+          FORMAT: 'image/png',
+          TRANSPARENT: true
+        }
+      }),
+      visible: visible
+    });
+  }
+
+  function saveWmsLayers() {
+    try {
+      const savedLayers = entries.map(function (entry, index) {
+        if (!entry.isWms) return null;
+        return {
+          id: entry.id,
+          name: entry.name,
+          url: entry.url,
+          layers: entry.layers,
+          visible: entry.layer.getVisible(),
+          index: index
+        };
+      }).filter(Boolean);
+      localStorage.setItem(WMS_STORAGE_KEY, JSON.stringify(savedLayers));
+    } catch (err) {
+      // Brak dostępu do localStorage nie powinien blokować obsługi warstw.
+    }
+  }
+
+  function restoreWmsLayers() {
+    let savedLayers;
+    try {
+      savedLayers = JSON.parse(localStorage.getItem(WMS_STORAGE_KEY) || '[]');
+    } catch (err) {
+      return;
+    }
+    if (!Array.isArray(savedLayers)) return;
+
+    savedLayers.forEach(function (saved) {
+      if (!saved || typeof saved.url !== 'string' || typeof saved.layers !== 'string' ||
+          !saved.url || !saved.layers || typeof saved.name !== 'string') return;
+      let url;
+      try {
+        url = new URL(saved.url);
+      } catch (err) {
+        return;
+      }
+
+      const id = typeof saved.id === 'string' && saved.id.indexOf('wms-') === 0
+        ? saved.id
+        : 'wms-' + nextWmsId;
+      const numericId = Number(id.slice(4));
+      if (Number.isInteger(numericId)) nextWmsId = Math.max(nextWmsId, numericId + 1);
+      const index = Number.isInteger(saved.index)
+        ? Math.max(0, Math.min(saved.index, entries.length))
+        : entries.length;
+      entries.splice(index, 0, {
+        id: id,
+        name: saved.name,
+        url: url.href,
+        layers: saved.layers,
+        layer: createWmsLayer(url.href, saved.layers, saved.visible !== false),
+        isWms: true
+      });
+    });
+  }
 
   // Synchronizacja kolejności warstw w mapie z listą. Kolejność końcowa:
   // entries (base+WMS) -> importedLayers -> extraLayers -> topLayer.
@@ -80,12 +154,14 @@ window.App.Layers = (function () {
     if (to === -1) return;
     if (!before) to++;
     entries.splice(to, 0, item);
+    saveWmsLayers();
   }
 
   function removeEntry(id) {
     const index = entries.findIndex(function (e) { return e.id === id; });
     if (index === -1) return;
     entries.splice(index, 1);
+    saveWmsLayers();
     render();
     syncMapOrder();
   }
@@ -109,6 +185,7 @@ window.App.Layers = (function () {
       checkbox.checked = entry.layer.getVisible();
       checkbox.addEventListener('change', function () {
         entry.layer.setVisible(checkbox.checked);
+        if (entry.isWms) saveWmsLayers();
       });
 
       const name = document.createElement('span');
@@ -417,27 +494,16 @@ window.App.Layers = (function () {
         return;
       }
 
-      const layer = new ol.layer.Image({
-        source: new ol.source.ImageWMS({
-          url: url,
-          projection: 'EPSG:3857',
-          params: {
-            LAYERS: layersParam,
-            VERSION: '1.3.0',
-            FORMAT: 'image/png',
-            TRANSPARENT: true
-          }
-        }),
-        visible: true
-      });
-
       entries.unshift({
         id: 'wms-' + nextWmsId++,
         name: displayName,
-        layer: layer,
+        url: url,
+        layers: layersParam,
+        layer: createWmsLayer(url, layersParam, true),
         isWms: true
       });
 
+      saveWmsLayers();
       render();
       syncMapOrder();
       wmsForm.reset();
@@ -474,6 +540,7 @@ window.App.Layers = (function () {
         isWms: false
       };
     });
+    restoreWmsLayers();
 
     layerList = document.getElementById('layer-list');
     importLayerList = document.getElementById('import-layer-list');
