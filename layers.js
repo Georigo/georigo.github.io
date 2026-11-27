@@ -417,12 +417,13 @@ window.App.Layers = (function () {
         return;
       }
 
-      const layer = new ol.layer.Tile({
-        source: new ol.source.TileWMS({
+      const layer = new ol.layer.Image({
+        source: new ol.source.ImageWMS({
           url: url,
+          projection: 'EPSG:3857',
           params: {
             LAYERS: layersParam,
-            TILED: true,
+            VERSION: '1.3.0',
             FORMAT: 'image/png',
             TRANSPARENT: true
           }
