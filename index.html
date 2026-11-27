@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenLayers - rysowanie linii</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.3.0/ol.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand">
+      <span class="brand-icon">&#128506;</span>
+      <span class="brand-name">Edytor tras</span>
+    </div>
+    <div class="mode-group" role="group" aria-label="Tryb pracy">
+      <button type="button" class="mode-btn" data-mode="view">
+        <span class="btn-icon">&#128065;</span>Przeglądaj
+      </button>
+      <button type="button" class="mode-btn" data-mode="draw">
+        <span class="btn-icon">&#9998;</span>Rysuj
+      </button>
+      <button type="button" class="mode-btn" data-mode="edit">
+        <span class="btn-icon">&#10021;</span>Edytuj
+      </button>
+    </div>
+    <span class="hint" id="hint"></span>
+    <button type="button" id="theme-toggle" class="theme-toggle"
+            title="Przełącz na ciemny motyw" aria-pressed="false" aria-label="Przełącz motyw ciemny/jasny">
+      <span class="theme-toggle-icon">&#127769;</span>
+    </button>
+  </header>
+  <div class="map-wrapper">
+    <aside id="layer-switcher" class="layer-switcher">
+      <button type="button" id="layer-toggle" class="layer-toggle" aria-expanded="false"
+              aria-label="Pokaż/ukryj panel warstw" title="Warstwy">
+        <span class="layer-toggle-icon">&#128447;</span>
+        <span class="layer-toggle-label">Warstwy</span>
+        <span class="layer-toggle-chevron">&#9656;</span>
+      </button>
+      <div id="layer-panel-content" class="layer-panel-content">
+        <div class="panel-section">
+          <h2 class="panel-title">Warstwy mapy</h2>
+          <ul id="layer-list" class="layer-list"></ul>
+        </div>
+        <div class="panel-section">
+          <h2 class="panel-title">Zaimportowane dane</h2>
+          <ul id="import-layer-list" class="layer-list"></ul>
+          <p id="import-layer-empty" class="import-layer-empty">Upuść plik CSV lub GeoJSON na mapę.</p>
+        </div>
+        <div class="panel-section panel-section-collapsible">
+          <button type="button" id="wms-section-toggle" class="panel-title panel-title-toggle" aria-expanded="false"
+                  aria-controls="wms-section-content">
+            <span class="panel-title-chevron">&#9656;</span>
+            Dodaj warstwę WMS
+          </button>
+          <div id="wms-section-content" class="panel-section-content">
+            <form id="wms-form" class="wms-form">
+              <label class="field">
+                <span class="field-label">Adres usługi (URL)</span>
+                <input type="text" id="wms-url" placeholder="https://przyklad.pl/wms">
+              </label>
+              <label class="field">
+                <span class="field-label">Nazwa warstwy (LAYERS)</span>
+                <input type="text" id="wms-layers" placeholder="np. granice_gmin">
+              </label>
+              <label class="field">
+                <span class="field-label">Nazwa wyświetlana</span>
+                <input type="text" id="wms-name" placeholder="opcjonalnie">
+              </label>
+              <button type="submit" class="btn-primary">Dodaj warstwę</button>
+              <div id="wms-error" class="wms-error"></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <button type="button" id="measure-toggle" class="measure-btn"
+            title="Zmierz odległość" aria-pressed="false" aria-label="Zmierz odległość na mapie">
+      <span class="measure-btn-icon">&#128207;</span>
+    </button>
+    <div id="search-widget" class="search-widget">
+      <button type="button" id="search-toggle" class="search-toggle"
+              title="Szukaj adresu" aria-expanded="false" aria-label="Szukaj adresu na mapie">
+        <span class="search-toggle-icon">&#128269;</span>
+      </button>
+      <div id="search-panel" class="search-panel">
+        <input type="text" id="search-input" class="search-input"
+               placeholder="Wpisz adres..." autocomplete="off">
+        <ul id="search-results" class="search-results"></ul>
+      </div>
+    </div>
+    <div id="map"></div>
+    <div id="drop-overlay" class="drop-overlay">
+      <div class="drop-overlay-box">
+        <span class="drop-overlay-icon">&#128247;</span>
+        Upuść JPG, CSV lub GeoJSON, aby zaimportować dane na mapę
+      </div>
+    </div>
+  </div>
+
+  <dialog id="import-style-dialog" class="import-style-dialog">
+    <form method="dialog" id="import-style-form">
+      <h2 class="import-style-title">Styl importowanej warstwy</h2>
+      <p class="import-style-description">Wybierz kolor dla każdej geometrii w pliku.</p>
+      <div id="import-style-options"></div>
+      <div class="import-style-actions">
+        <button type="button" id="import-style-cancel" class="btn-secondary">Anuluj</button>
+        <button type="submit" class="btn-primary">Dodaj warstwę</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <div id="photo-lightbox" class="photo-lightbox">
+    <button type="button" id="photo-lightbox-close" class="photo-lightbox-close" aria-label="Zamknij podgląd">&#10005;</button>
+    <img id="photo-lightbox-img" class="photo-lightbox-img" alt="Powiększone zdjęcie">
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/ol@10.3.0/dist/ol.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exif-js@2.3.0/exif.js"></script>
+  <script src="layers.js"></script>
+  <script src="data-import.js"></script>
+  <script src="lines.js"></script>
+  <script src="measure.js"></script>
+  <script src="search.js"></script>
+  <script src="photos.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

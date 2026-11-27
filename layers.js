@@ -1,0 +1,323 @@
+// Moduł: przełącznik warstw (warstwy podkładowe OSM/OpenTopoMap + własne WMS).
+// Udostępnia App.Layers z metodami:
+//   - init(map): tworzy warstwy bazowe, listę w panelu, obsługę WMS i zwijania paneli
+//   - addExtraLayer(layer): rejestruje warstwę, która ma być zawsze POD warstwą "top"
+//     (np. warstwa pomiaru odległości), ale NAD warstwami bazowymi/WMS
+//   - setTopLayer(layer): ustawia warstwę, która ma być zawsze na samej górze
+//     (używane przez moduł rysowania linii)
+window.App = window.App || {};
+
+window.App.Layers = (function () {
+  // Darmowe warstwy podkładowe oparte na danych OpenStreetMap
+  const BASE_LAYERS = [
+    {
+      id: 'osm',
+      name: 'OSM Standard',
+      source: new ol.source.OSM()
+    },
+    {
+      id: 'topo',
+      name: 'OpenTopoMap (topograficzna)',
+      source: new ol.source.XYZ({
+        urls: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
+               'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
+               'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'],
+        attributions: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
+        maxZoom: 17
+      })
+    }
+  ];
+
+  let mapRef = null;
+  let entries = [];
+  let importedLayers = [];
+  let nextImportId = 1;
+  let nextWmsId = 1;
+  const extraLayers = []; // warstwy "pośrednie" (np. pomiar), zawsze nad entries
+  let topLayer = null;    // warstwa zawsze na samej górze (np. linie)
+
+  let layerList = null;
+  let importLayerList = null;
+  let importLayerEmpty = null;
+  let dragId = null;
+
+  // Synchronizacja kolejności warstw w mapie z listą. Kolejność końcowa:
+  // entries (base+WMS) -> importedLayers -> extraLayers -> topLayer.
+  function syncMapOrder() {
+    if (!mapRef) return;
+    const collection = mapRef.getLayers();
+    collection.clear();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      collection.push(entries[i].layer);
+    }
+    for (let i = importedLayers.length - 1; i >= 0; i--) {
+      collection.push(importedLayers[i].layer);
+    }
+    extraLayers.forEach(function (l) { collection.push(l); });
+    if (topLayer) collection.push(topLayer);
+  }
+
+  function clearDragClasses() {
+    layerList.querySelectorAll('.dragging, .drop-before, .drop-after').forEach(function (el) {
+      el.classList.remove('dragging', 'drop-before', 'drop-after');
+    });
+    dragId = null;
+  }
+
+  function moveEntry(srcId, targetId, before) {
+    const from = entries.findIndex(function (e) { return e.id === srcId; });
+    if (from === -1) return;
+    const item = entries.splice(from, 1)[0];
+    let to = entries.findIndex(function (e) { return e.id === targetId; });
+    if (to === -1) return;
+    if (!before) to++;
+    entries.splice(to, 0, item);
+  }
+
+  function removeEntry(id) {
+    const index = entries.findIndex(function (e) { return e.id === id; });
+    if (index === -1) return;
+    entries.splice(index, 1);
+    render();
+    syncMapOrder();
+  }
+
+  function render() {
+    layerList.innerHTML = '';
+
+    entries.forEach(function (entry) {
+      const li = document.createElement('li');
+      li.className = 'layer-row';
+      li.draggable = true;
+      li.dataset.id = entry.id;
+
+      const handle = document.createElement('span');
+      handle.className = 'drag-handle';
+      handle.title = 'Przeciągnij, aby zmienić kolejność';
+      handle.textContent = '\u2261';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = entry.layer.getVisible();
+      checkbox.addEventListener('change', function () {
+        entry.layer.setVisible(checkbox.checked);
+      });
+
+      const name = document.createElement('span');
+      name.className = 'layer-name';
+      name.textContent = entry.name;
+      name.title = entry.name;
+
+      li.appendChild(handle);
+      li.appendChild(checkbox);
+      li.appendChild(name);
+
+      if (entry.isWms) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'layer-remove';
+        remove.title = 'Usuń warstwę';
+        remove.textContent = '\u00d7';
+        remove.addEventListener('click', function () { removeEntry(entry.id); });
+        li.appendChild(remove);
+      }
+
+      li.addEventListener('dragstart', function (e) {
+        dragId = entry.id;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', entry.id);
+        li.classList.add('dragging');
+      });
+
+      li.addEventListener('dragover', function (e) {
+        if (dragId === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const rect = li.getBoundingClientRect();
+        const before = e.clientY < rect.top + rect.height / 2;
+        li.classList.toggle('drop-before', before);
+        li.classList.toggle('drop-after', !before);
+      });
+
+      li.addEventListener('dragleave', function () {
+        li.classList.remove('drop-before', 'drop-after');
+      });
+
+      li.addEventListener('drop', function (e) {
+        e.preventDefault();
+        const before = li.classList.contains('drop-before');
+        const srcId = dragId;
+        clearDragClasses();
+        if (srcId !== null && srcId !== entry.id) {
+          moveEntry(srcId, entry.id, before);
+          render();
+          syncMapOrder();
+        }
+      });
+
+      li.addEventListener('dragend', clearDragClasses);
+
+      layerList.appendChild(li);
+    });
+  }
+
+  function renderImportedLayers() {
+    importLayerList.innerHTML = '';
+    importLayerEmpty.hidden = importedLayers.length > 0;
+    importedLayers.forEach(function (entry) {
+      const li = document.createElement('li');
+      li.className = 'layer-row import-layer-row';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = entry.layer.getVisible();
+      checkbox.setAttribute('aria-label', 'Widoczność: ' + entry.name);
+      checkbox.addEventListener('change', function () {
+        entry.layer.setVisible(checkbox.checked);
+      });
+
+      const name = document.createElement('span');
+      name.className = 'layer-name';
+      name.textContent = entry.name;
+      name.title = entry.name;
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'layer-remove';
+      remove.title = 'Usuń warstwę';
+      remove.setAttribute('aria-label', 'Usuń warstwę ' + entry.name);
+      remove.textContent = '\u00d7';
+      remove.addEventListener('click', function () { removeImportedLayer(entry.id); });
+
+      li.appendChild(checkbox);
+      li.appendChild(name);
+      li.appendChild(remove);
+      importLayerList.appendChild(li);
+    });
+  }
+
+  function addImportedLayer(name, layer) {
+    const id = 'import-' + nextImportId++;
+    importedLayers.unshift({ id: id, name: name, layer: layer });
+    renderImportedLayers();
+    syncMapOrder();
+    return id;
+  }
+
+  function removeImportedLayer(id) {
+    const index = importedLayers.findIndex(function (entry) { return entry.id === id; });
+    if (index === -1) return;
+    importedLayers.splice(index, 1);
+    renderImportedLayers();
+    syncMapOrder();
+  }
+
+  function initWmsForm() {
+    const wmsForm = document.getElementById('wms-form');
+    const wmsError = document.getElementById('wms-error');
+
+    wmsForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      wmsError.textContent = '';
+
+      const url = document.getElementById('wms-url').value.trim();
+      const layersParam = document.getElementById('wms-layers').value.trim();
+      const displayName = document.getElementById('wms-name').value.trim() || layersParam;
+
+      if (!url || !layersParam) {
+        wmsError.textContent = 'Podaj adres usługi WMS oraz nazwę warstwy.';
+        return;
+      }
+      try {
+        new URL(url);
+      } catch (err) {
+        wmsError.textContent = 'Nieprawidłowy adres URL.';
+        return;
+      }
+
+      const layer = new ol.layer.Tile({
+        source: new ol.source.TileWMS({
+          url: url,
+          params: {
+            LAYERS: layersParam,
+            TILED: true,
+            FORMAT: 'image/png',
+            TRANSPARENT: true
+          }
+        }),
+        visible: true
+      });
+
+      // Nowa warstwa WMS trafia na górę listy (nad warstwy tła)
+      entries.unshift({
+        id: 'wms-' + nextWmsId++,
+        name: displayName,
+        layer: layer,
+        isWms: true
+      });
+
+      render();
+      syncMapOrder();
+      wmsForm.reset();
+    });
+  }
+
+  function initPanelToggles() {
+    // Panel warstw jest domyślnie zwinięty, aby nie zasłaniać mapy
+    const layerSwitcher = document.getElementById('layer-switcher');
+    const layerToggle = document.getElementById('layer-toggle');
+    layerToggle.addEventListener('click', function () {
+      const isOpen = layerSwitcher.classList.toggle('open');
+      layerToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    });
+
+    // Sekcja "Dodaj warstwę WMS" zwijana osobnym trójkącikiem, domyślnie zwinięta
+    const wmsSectionToggle = document.getElementById('wms-section-toggle');
+    const wmsSection = wmsSectionToggle.closest('.panel-section-collapsible');
+    wmsSectionToggle.addEventListener('click', function () {
+      const isOpen = wmsSection.classList.toggle('open');
+      wmsSectionToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    });
+  }
+
+  function init(map) {
+    mapRef = map;
+    entries = BASE_LAYERS.map(function (def, index) {
+      return {
+        id: 'base-' + def.id,
+        name: def.name,
+        layer: new ol.layer.Tile({ source: def.source, visible: index === 0 }),
+        isWms: false
+      };
+    });
+
+    layerList = document.getElementById('layer-list');
+    importLayerList = document.getElementById('import-layer-list');
+    importLayerEmpty = document.getElementById('import-layer-empty');
+
+    render();
+    renderImportedLayers();
+    syncMapOrder();
+
+    initWmsForm();
+    initPanelToggles();
+  }
+
+  function addExtraLayer(layer) {
+    extraLayers.push(layer);
+    syncMapOrder();
+  }
+
+  function setTopLayer(layer) {
+    topLayer = layer;
+    syncMapOrder();
+  }
+
+  return {
+    init: init,
+    addExtraLayer: addExtraLayer,
+    setTopLayer: setTopLayer,
+    addImportedLayer: addImportedLayer,
+    removeImportedLayer: removeImportedLayer
+  };
+})();
