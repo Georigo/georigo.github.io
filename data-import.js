@@ -32,16 +32,52 @@ window.App.DataImport = (function () {
   }
 
   function chooseDelimiter(fileName) {
-    const answer = window.prompt(
-      'Plik ' + fileName + ': wybierz separator CSV:\n1 - przecinek (domyślnie)\n2 - średnik\n3 - tabulator',
-      '1'
-    );
-    if (answer === null) return null;
-    const choices = { '1': ',', '2': ';', '3': '\t' };
-    if (!Object.prototype.hasOwnProperty.call(choices, answer.trim())) {
-      throw new Error('Nieprawidłowy wybór separatora.');
+    const dialog = document.getElementById('csv-delimiter-dialog');
+    const form = document.getElementById('csv-delimiter-form');
+    const cancel = document.getElementById('csv-delimiter-cancel');
+    const radios = Array.prototype.slice.call(form.querySelectorAll('input[name="csv-delimiter"]'));
+    const customRadio = radios.find(function (radio) { return radio.value === 'custom'; });
+    const customInput = document.getElementById('csv-custom-delimiter-value');
+    function onCustomInput() {
+      customRadio.checked = true;
     }
-    return choices[answer.trim()];
+    document.getElementById('csv-delimiter-title').textContent = 'Separator CSV: ' + fileName;
+    radios.forEach(function (radio) { radio.checked = radio.value === ','; });
+    customInput.value = '';
+    customInput.addEventListener('input', onCustomInput);
+    customInput.addEventListener('focus', onCustomInput);
+
+    return new Promise(function (resolve) {
+      function cleanup() {
+        form.removeEventListener('submit', onSubmit);
+        cancel.removeEventListener('click', onCancel);
+        dialog.removeEventListener('cancel', onCancel);
+        customInput.removeEventListener('input', onCustomInput);
+        customInput.removeEventListener('focus', onCustomInput);
+      }
+      function onSubmit(event) {
+        event.preventDefault();
+        const selected = radios.find(function (radio) { return radio.checked; });
+        if (!selected) return;
+        if (selected.value === 'custom' && !customInput.value) {
+          customInput.focus();
+          return;
+        }
+        cleanup();
+        dialog.close();
+        resolve(selected.value === 'tab' ? '\t' : selected.value === 'custom' ? customInput.value : selected.value);
+      }
+      function onCancel(event) {
+        if (event) event.preventDefault();
+        cleanup();
+        dialog.close();
+        resolve(null);
+      }
+      form.addEventListener('submit', onSubmit);
+      cancel.addEventListener('click', onCancel);
+      dialog.addEventListener('cancel', onCancel);
+      dialog.showModal();
+    });
   }
 
   function chooseGeometryColumn(headers, fileName) {
@@ -141,7 +177,7 @@ window.App.DataImport = (function () {
   }
 
   async function readCsv(file) {
-    const delimiter = chooseDelimiter(file.name);
+    const delimiter = await chooseDelimiter(file.name);
     if (delimiter === null) return null;
     const Papa = await loadPapaParse();
     const text = await file.text();

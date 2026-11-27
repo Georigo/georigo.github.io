@@ -111,6 +111,28 @@
     </form>
   </dialog>
 
+  <dialog id="csv-delimiter-dialog" class="import-style-dialog">
+    <form method="dialog" id="csv-delimiter-form">
+      <h2 id="csv-delimiter-title" class="import-style-title">Separator CSV</h2>
+      <p class="import-style-description">Wybierz znak rozdzielający kolumny.</p>
+      <fieldset class="import-style-family csv-delimiter-options">
+        <legend>Separator</legend>
+        <label><input type="radio" name="csv-delimiter" value=";"> Średnik (;)</label>
+        <label><input type="radio" name="csv-delimiter" value=","> Przecinek (,)</label>
+        <label><input type="radio" name="csv-delimiter" value="^"> Daszek (^)</label>
+        <label><input type="radio" name="csv-delimiter" value="tab"> Tabulator</label>
+        <div class="csv-custom-delimiter">
+          <label><input type="radio" name="csv-delimiter" value="custom"> Własny separator</label>
+          <input id="csv-custom-delimiter-value" type="text" maxlength="10" placeholder="Wpisz separator" aria-label="Własny separator CSV">
+        </div>
+      </fieldset>
+      <div class="import-style-actions">
+        <button type="button" id="csv-delimiter-cancel" class="btn-secondary">Anuluj</button>
+        <button type="submit" class="btn-primary">Dalej</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <div id="photo-lightbox" class="photo-lightbox">
