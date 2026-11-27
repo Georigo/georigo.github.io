@@ -40,6 +40,7 @@ window.App.Layers = (function () {
   let importLayerList = null;
   let importLayerEmpty = null;
   let dragId = null;
+  let importDragId = null;
 
   // Synchronizacja kolejności warstw w mapie z listą. Kolejność końcowa:
   // entries (base+WMS) -> importedLayers -> extraLayers -> topLayer.
@@ -62,6 +63,13 @@ window.App.Layers = (function () {
       el.classList.remove('dragging', 'drop-before', 'drop-after');
     });
     dragId = null;
+  }
+
+  function clearImportDragClasses() {
+    importLayerList.querySelectorAll('.dragging, .drop-before, .drop-after').forEach(function (el) {
+      el.classList.remove('dragging', 'drop-before', 'drop-after');
+    });
+    importDragId = null;
   }
 
   function moveEntry(srcId, targetId, before) {
@@ -167,6 +175,17 @@ window.App.Layers = (function () {
     importedLayers.forEach(function (entry) {
       const li = document.createElement('li');
       li.className = 'layer-row import-layer-row';
+      li.draggable = true;
+      li.dataset.id = entry.id;
+      const colors = Object.keys(entry.colors || {}).map(function (family) { return entry.colors[family]; });
+      if (colors.length === 1) {
+        li.style.setProperty('--import-layer-background', colors[0] + 'FF');
+      } else if (colors.length > 1) {
+        const stops = colors.map(function (color, index) {
+          return color + 'FF' + (index * 100 / colors.length) + '% ' + ((index + 1) * 100 / colors.length) + '%';
+        });
+        li.style.setProperty('--import-layer-background', 'linear-gradient(110deg, ' + stops.join(', ') + ')');
+      }
 
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
@@ -181,6 +200,11 @@ window.App.Layers = (function () {
       name.textContent = entry.name;
       name.title = entry.name;
 
+      const handle = document.createElement('span');
+      handle.className = 'drag-handle';
+      handle.title = 'Przeciągnij, aby zmienić kolejność';
+      handle.textContent = '\u2261';
+
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'layer-remove';
@@ -191,14 +215,60 @@ window.App.Layers = (function () {
 
       li.appendChild(checkbox);
       li.appendChild(name);
+      li.appendChild(handle);
       li.appendChild(remove);
+
+      li.addEventListener('dragstart', function (e) {
+        importDragId = entry.id;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', entry.id);
+        li.classList.add('dragging');
+      });
+
+      li.addEventListener('dragover', function (e) {
+        if (importDragId === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const rect = li.getBoundingClientRect();
+        const before = e.clientY < rect.top + rect.height / 2;
+        li.classList.toggle('drop-before', before);
+        li.classList.toggle('drop-after', !before);
+      });
+
+      li.addEventListener('dragleave', function () {
+        li.classList.remove('drop-before', 'drop-after');
+      });
+
+      li.addEventListener('drop', function (e) {
+        e.preventDefault();
+        const before = li.classList.contains('drop-before');
+        const sourceId = importDragId;
+        clearImportDragClasses();
+        if (sourceId !== null && sourceId !== entry.id) {
+          moveImportedLayer(sourceId, entry.id, before);
+        }
+      });
+
+      li.addEventListener('dragend', clearImportDragClasses);
       importLayerList.appendChild(li);
     });
   }
 
-  function addImportedLayer(name, layer) {
+  function moveImportedLayer(srcId, targetId, before) {
+    const from = importedLayers.findIndex(function (entry) { return entry.id === srcId; });
+    if (from === -1) return;
+    const item = importedLayers.splice(from, 1)[0];
+    let to = importedLayers.findIndex(function (entry) { return entry.id === targetId; });
+    if (to === -1) return;
+    if (!before) to++;
+    importedLayers.splice(to, 0, item);
+    renderImportedLayers();
+    syncMapOrder();
+  }
+
+  function addImportedLayer(name, layer, colors) {
     const id = 'import-' + nextImportId++;
-    importedLayers.unshift({ id: id, name: name, layer: layer });
+    importedLayers.unshift({ id: id, name: name, layer: layer, colors: colors || {} });
     renderImportedLayers();
     syncMapOrder();
     return id;

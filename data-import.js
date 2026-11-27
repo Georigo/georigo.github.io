@@ -185,6 +185,13 @@ window.App.DataImport = (function () {
     const headers = parsed.data.length ? parsed.data[0].map(function (header) { return String(header); }) : [];
     const geometryIndex = chooseGeometryColumn(headers, file.name);
     if (geometryIndex === null) return null;
+    const recordCount = parsed.data.slice(1).filter(function (row) {
+      return String(row[geometryIndex] || '').trim() !== '';
+    }).length;
+    if (recordCount > 1000 && !window.confirm(
+      'Plik "' + file.name + '" zawiera ' + recordCount + ' rekordów do załadowania. ' +
+      'Duży plik może spowolnić działanie mapy. Czy kontynuować?'
+    )) return null;
     const format = new ol.format.WKT();
     const features = [];
     let skipped = parsed.errors.length;
@@ -315,7 +322,7 @@ window.App.DataImport = (function () {
       if (!colors) return;
       const source = new ol.source.Vector({ features: result.features });
       const layer = new ol.layer.Vector({ source: source, style: makeStyle(colors) });
-      window.App.Layers.addImportedLayer(file.name, layer);
+      window.App.Layers.addImportedLayer(file.name, layer, colors);
       mapRef.getView().fit(source.getExtent(), {
         padding: [80, 80, 80, 80],
         maxZoom: 16,

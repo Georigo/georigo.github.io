@@ -278,10 +278,6 @@ body {
   display: none;
 }
 
-.layer-row.import-layer-row {
-  cursor: default;
-}
-
 .panel-title {
   margin: 0 0 10px;
   font-size: 12px;
@@ -353,6 +349,10 @@ body {
   cursor: grab;
   user-select: none;
   transition: background 0.15s ease;
+}
+
+.layer-row.import-layer-row {
+  background: var(--import-layer-background, var(--color-bg));
 }
 
 .layer-row:hover {
