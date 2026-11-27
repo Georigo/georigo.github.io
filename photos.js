@@ -236,7 +236,7 @@ window.App.Photos = (function () {
       dropOverlay.classList.remove('active');
       const files = Array.prototype.slice.call(e.dataTransfer.files);
       const dataFiles = files.filter(function (file) {
-        return /\.(csv|geojson)$/i.test(file.name);
+        return /\.(csv|geojson|gpx)$/i.test(file.name);
       });
       const photos = files.filter(function (file) {
         return dataFiles.indexOf(file) === -1 && (/\.jpe?g$/i.test(file.name) || file.type === 'image/jpeg');

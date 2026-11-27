@@ -1,4 +1,4 @@
-// Moduł: import warstw CSV z WKT oraz GeoJSON metodą drag & drop.
+// Moduł: import warstw CSV z WKT, GeoJSON i GPX metodą drag & drop.
 window.App = window.App || {};
 
 window.App.DataImport = (function () {
@@ -176,6 +176,30 @@ window.App.DataImport = (function () {
     return { features: features, skipped: skipped };
   }
 
+  function readGpx(text) {
+    const format = new ol.format.GPX();
+    const features = format.readFeatures(text, {
+      dataProjection: 'EPSG:4326',
+      featureProjection: 'EPSG:4326'
+    });
+    let skipped = 0;
+    const validFeatures = features.filter(function (feature) {
+      try {
+        const geometry = feature.getGeometry();
+        if (!geometry) throw new Error('Brak geometrii.');
+        familyOf(geometry);
+        validateCoordinates(geometry);
+        geometry.transform('EPSG:4326', mapRef.getView().getProjection());
+        return true;
+      } catch (err) {
+        skipped++;
+        return false;
+      }
+    });
+    if (!validFeatures.length) throw new Error('Nie znaleziono poprawnych geometrii GPX.');
+    return { features: validFeatures, skipped: skipped };
+  }
+
   async function readCsv(file) {
     const delimiter = await chooseDelimiter(file.name);
     if (delimiter === null) return null;
@@ -335,9 +359,10 @@ window.App.DataImport = (function () {
 
   async function importFile(file) {
     try {
-      const result = /\.csv$/i.test(file.name)
-        ? await readCsv(file)
-        : readGeoJSON(await file.text());
+      let result;
+      if (/\.csv$/i.test(file.name)) result = await readCsv(file);
+      else if (/\.gpx$/i.test(file.name)) result = readGpx(await file.text());
+      else result = readGeoJSON(await file.text());
       if (result) await addFileLayer(file, result);
     } catch (err) {
       showToast('Nie udało się zaimportować "' + file.name + '": ' + err.message, true);
