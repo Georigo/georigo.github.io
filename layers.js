@@ -417,28 +417,25 @@ window.App.Layers = (function () {
         return;
       }
 
-      for (let index = layerNames.length - 1; index >= 0; index--) {
-        const layerName = layerNames[index];
-        const layer = new ol.layer.Tile({
-          source: new ol.source.TileWMS({
-            url: url,
-            params: {
-              LAYERS: layerName,
-              TILED: true,
-              FORMAT: 'image/png',
-              TRANSPARENT: true
-            }
-          }),
-          visible: true
-        });
+      const layer = new ol.layer.Tile({
+        source: new ol.source.TileWMS({
+          url: url,
+          params: {
+            LAYERS: layersParam,
+            TILED: true,
+            FORMAT: 'image/png',
+            TRANSPARENT: true
+          }
+        }),
+        visible: true
+      });
 
-        entries.unshift({
-          id: 'wms-' + nextWmsId++,
-          name: layerNames.length > 1 ? (selectedLayers[index] ? selectedLayers[index].title : layerName) : displayName,
-          layer: layer,
-          isWms: true
-        });
-      }
+      entries.unshift({
+        id: 'wms-' + nextWmsId++,
+        name: displayName,
+        layer: layer,
+        isWms: true
+      });
 
       render();
       syncMapOrder();

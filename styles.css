@@ -190,8 +190,8 @@ body {
 }
 
 .layer-switcher.open {
-  width: 270px;
-  max-width: calc(100% - 16px);
+  width: max-content;
+  max-width: min(600px, calc(100% - 16px));
 }
 
 /* Zwinięty: kwadratowa ikona-przycisk, wizualnie spójna z kontrolkami OL */
